@@ -10,6 +10,21 @@
 | **Администратор** | `[Антонов / @username]` | Функции/процедуры PL/pgSQL, триггеры бизнес-логики и аудита (`triggers_functions.sql`), роли и права DCL (`roles.sql`), сбор статистики PostgreSQL | [TZ_ADMIN.md](docs/planning/TZ_ADMIN.md) |
 | **Разработчик** | `[Зузов Егор Анатольевич / @username]` | Загрузка данных (`seed.sql` / batch-скрипт), `python/db_access.py` (psycopg/SQLAlchemy, транзакции, pandas, DQ, паттерн СУБД), оптимизация и `EXPLAIN ANALYZE` | [TZ_DEVELOPER.md](docs/planning/TZ_DEVELOPER.md) |
 
+## Датасет проекта
+
+Для проекта выбрал **Home Credit Default Risk**. В датасете есть заявки на кредиты, данные из кредитного бюро и история платежей.
+
+Проверил через pandas **58 489 893 строки** в восьми таблицах. В датасете 13 файлов Parquet общим размером около 1,2 ГБ. В самой большой таблице `bureau_balance` 27 299 925 строк, пропусков в ней нет.
+
+[Описание на Kaggle](https://www.kaggle.com/competitions/home-credit-default-risk/data) · [Файлы на Hugging Face](https://huggingface.co/datasets/mohameddhameem/home-credit-default-risk/tree/0c3a5ef31b39190ca2ac649d79b42c7f5b078227)
+
+Чтобы скачать данные в папку рядом с репозиторием, запусти из корня проекта эти команды:
+
+```bash
+python -m pip install huggingface_hub
+hf download mohameddhameem/home-credit-default-risk --repo-type dataset --revision 0c3a5ef31b39190ca2ac649d79b42c7f5b078227 --include "*/*.parquet" --exclude "sample_submission/*" --local-dir "../datasets/home-credit"
+```
+
 ## Планирование и рабочие инструкции
 
 - [План работы на 16 дней (30.11 — 16.12.2026)](docs/planning/PROJECT_PLAN_16_DAYS.md)
