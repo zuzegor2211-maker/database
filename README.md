@@ -7,8 +7,8 @@
 | Роль | Участник (ФИО / GitHub) | Зона ответственности | ТЗ |
 | :--- | :--- | :--- | :--- |
 | **Аналитик** | `[ФИО / @username]` | Выбор датасета (1M+ строк), анализ предметной области, ER-диаграмма, `schema.sql`, `data_map.md`, `access_matrix.md`, `queries.sql` (6–8 запросов + VIEW + MATERIALIZED VIEW) | [TZ_ANALYST.md](docs/planning/TZ_ANALYST.md) |
-| **Администратор** | `[ФИО / @username]` | Функции/процедуры PL/pgSQL, триггеры бизнес-логики и аудита (`triggers_functions.sql`), роли и права DCL (`roles.sql`), сбор статистики PostgreSQL | [TZ_ADMIN.md](docs/planning/TZ_ADMIN.md) |
-| **Разработчик** | `[ФИО / @username]` | Загрузка данных (`seed.sql` / batch-скрипт), `python/db_access.py` (psycopg/SQLAlchemy, транзакции, pandas, DQ, паттерн СУБД), оптимизация и `EXPLAIN ANALYZE` | [TZ_DEVELOPER.md](docs/planning/TZ_DEVELOPER.md) |
+| **Администратор** | `[Антонов / @username]` | Функции/процедуры PL/pgSQL, триггеры бизнес-логики и аудита (`triggers_functions.sql`), роли и права DCL (`roles.sql`), сбор статистики PostgreSQL | [TZ_ADMIN.md](docs/planning/TZ_ADMIN.md) |
+| **Разработчик** | `[Зузов Егор Анатольевич / @username]` | Загрузка данных (`seed.sql` / batch-скрипт), `python/db_access.py` (psycopg/SQLAlchemy, транзакции, pandas, DQ, паттерн СУБД), оптимизация и `EXPLAIN ANALYZE` | [TZ_DEVELOPER.md](docs/planning/TZ_DEVELOPER.md) |
 
 ## Планирование и рабочие инструкции
 
