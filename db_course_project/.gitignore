@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Секреты и конфиги подключения к БД (НИКОГДА не коммитить!)
+.env
+*.local
+pgpass.conf
+
+# Крупные сырые датасеты и дампы (GitHub не принимает файлы > 100 MB)
+data/raw/
+*.csv
+*.parquet
+*.dump
+*.backup
+*.sql.gz
+
+# Исключение: небольшие тестовые выгрузки можно хранить в output_samples/ если нужно
+# !output_samples/*.csv
+
+# IDE и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
