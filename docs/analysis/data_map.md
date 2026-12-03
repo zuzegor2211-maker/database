@@ -475,42 +475,215 @@ hf download mohameddhameem/home-credit-default-risk --repo-type dataset --revisi
 
 ## 2. Описание предметной области
 
-*(Написать 5-10 связных предложений: какую бизнес-область описывает датасет, какие процессы автоматизируются, кто пользователи системы, какие управленческие/аналитические решения принимаются на основе данных.)*
+Проект про потребительские кредиты и проверку кредитного риска. Из Home Credit берём текущие и прошлые заявки, данные кредитного бюро, графики и историю платежей. Python загружает файлы, сверяет ключи и складывает данные в связанные таблицы PostgreSQL. Оператор работает с заявками и договорами, а аналитик смотрит задолженность, просрочку и долю проблемных заявок. Кредитный комитет использует сводки, чтобы сравнить нагрузку и размер обеспечения перед принятием решения. Администратор настраивает права и проверяет журнал изменений. Для учебных расчётов по залогам, поручителям, выручке и прибыли отдельно добавляем синтетические записи.
 
-## 3. Черновик таблиц для базы данных
+- [ER-диаграмма](../diagrams/er_diagram.png)
+- [Схема потоков данных](data_flow.png)
 
-| № | Таблица | Что хранится | Первичный ключ | Внешние ключи и источник |
-| ---: | :--- | :--- | :--- | :--- |
-| 1 | `borrowers` | Учебные профили людей, которые подали заявки. | `borrower_id` | Ключ на основе `SK_ID_CURR` из обеих таблиц текущих заявок. |
-| 2 | `loan_types` | Справочник видов кредитных продуктов Home Credit и кредитного бюро. | `loan_type_id` | `NAME_CONTRACT_TYPE` и `CREDIT_TYPE` с признаком источника. |
-| 3 | `loan_applications` | Текущие заявки со сведениями об условиях кредита и целевым признаком, если он доступен. | `application_id` (`SK_ID_CURR`) | `borrower_id`, `loan_type_id`; `application_train_dated`, `application_test`. |
-| 4 | `previous_applications` | История предыдущих заявок с суммами, решениями и относительными датами. | `previous_application_id` (`SK_ID_PREV`) | `application_id`, `loan_type_id`; `previous_application`. |
-| 5 | `loans` | Договоры Home Credit, для которых в источнике есть сведения о платежах или состоянии счёта. | `loan_id` | `previous_application_id`, `borrower_id`, `loan_type_id`; история по `SK_ID_PREV`. |
-| 6 | `bureau_loans` | Сведения о кредитах из бюро, включая статус, объём долга и просрочку. | `bureau_loan_id` (`SK_ID_BUREAU`) | `application_id`, `loan_type_id`; `bureau`. |
-| 7 | `bureau_monthly_statuses` | Ежемесячные состояния каждого кредита из бюро. | `bureau_monthly_status_id` | `bureau_loan_id`; `bureau_balance`. |
-| 8 | `payments` | Плановые взносы и сведения о фактических платежах с относительными датами. | `payment_id` | `loan_id`; `installments_payments`. Отдельный ключ позволяет сохранить несколько записей на один номер взноса. |
-| 9 | `pos_cash_monthly_balances` | Состояние POS- и наличных кредитов по месяцам, включая оставшиеся взносы и дни просрочки. | `pos_cash_balance_id` | `loan_id`; `POS_CASH_balance`. |
-| 10 | `card_monthly_balances` | Ежемесячные остатки и лимиты по кредитным картам. | `card_balance_id` | `loan_id`; `credit_card_balance`. |
-| 11 | `collaterals` | Учебные данные о типе и стоимости залога, а также о дате оценки. | `collateral_id` | `loan_id`. Добавлю при загрузке на основе кредитных договоров. |
-| 12 | `guarantors` | Учебные профили поручителей с синтетическими идентификаторами. | `guarantor_id` | Генерируются при загрузке для части договоров. |
-| 13 | `loan_guarantors` | Связь между договорами и их учебными поручителями. | `(loan_id, guarantor_id)` | Генерируется при загрузке на основе `loan_id` и синтетического `guarantor_id`. |
-| 14 | `financial_reports` | Учебные данные о годовой выручке и чистой прибыли. | `report_id` | `borrower_id`. Добавлю при загрузке, отчётный период задам для учебных данных. |
+## 3. Таблицы и связи в 3НФ
 
-`SK_ID_CURR` обозначает заявку. Один человек мог подать несколько заявок, поэтому пока каждой заявке соответствует отдельный учебный профиль. Перед созданием таблиц проверю, какие ключи уникальны и все ли строки связываются между файлами. Сгенерированные записи отмечу как `synthetic`.
+В предметной модели 16 таблиц. `audit_log` добавлен отдельно как служебный журнал администратора. В таблице ниже `1:N` означает, что одна родительская запись может иметь от нуля до многих дочерних. В связи `1:0..1` дочерний ключ уникален. Все FK обязательны на стороне дочерней записи.
+
+| Таблица | Что хранится | PK | FK и мощность от родителя к этой таблице |
+| :--- | :--- | :--- | :--- |
+| `borrowers` | Профили заёмщиков. Для исторических данных создаётся учебный профиль на заявку. | `borrower_id` | нет |
+| `loan_types` | Справочник кредитных продуктов. Названия из разных источников хранятся отдельно. | `loan_type_id` | нет |
+| `loan_applications` | Заявки из обучающей и тестовой частей и данные на момент подачи. | `application_id` | `borrower_id` → `borrowers.borrower_id` (1:N)<br>`loan_type_id` → `loan_types.loan_type_id` (1:N) |
+| `previous_applications` | Предыдущие заявки Home Credit, в том числе отменённые и отклонённые. | `previous_application_id` | `application_id` → `loan_applications.application_id` (1:N)<br>`loan_type_id` → `loan_types.loan_type_id` (1:N) |
+| `loans` | Договоры Home Credit с подтверждением факта кредита по истории, а также учебные и новые договоры. | `loan_id` | `borrower_id` → `borrowers.borrower_id` (1:N)<br>`loan_type_id` → `loan_types.loan_type_id` (1:N) |
+| `loan_origins` | Связь импортированного договора с исходной предыдущей заявкой. | `loan_id` | `loan_id` → `loans.loan_id` (1:0..1)<br>`previous_application_id` → `previous_applications.previous_application_id` (1:0..1) |
+| `bureau_loans` | История кредитов из бюро, включая суммы долга и просрочки. | `bureau_loan_id` | `application_id` → `loan_applications.application_id` (1:N)<br>`loan_type_id` → `loan_types.loan_type_id` (1:N) |
+| `bureau_monthly_statuses` | Месячный статус кредита из бюро. | `bureau_loan_id, month_offset` | `bureau_loan_id` → `bureau_loans.bureau_loan_id` (1:N) |
+| `pos_cash_monthly_balances` | Месячные данные о POS- и наличных кредитах. | `loan_id, month_offset` | `loan_id` → `loans.loan_id` (1:N) |
+| `card_monthly_balances` | Месячные остатки, лимиты и дни просрочки по кредитным картам. | `loan_id, month_offset` | `loan_id` → `loans.loan_id` (1:N) |
+| `loan_installments` | Плановые взносы по версиям графика. У взноса может быть несколько платежей. | `installment_id` | `loan_id` → `loans.loan_id` (1:N) |
+| `payments` | Фактические записи о платежах по плановому взносу. | `payment_id` | `installment_id` → `loan_installments.installment_id` (1:N) |
+| `collaterals` | Оценки залога для учебных договоров. | `collateral_id` | `loan_id` → `loans.loan_id` (1:N) |
+| `guarantors` | Профили поручителей с учебными именами. | `guarantor_id` | нет |
+| `loan_guarantors` | Связь M:N между договорами и поручителями. | `loan_id, guarantor_id` | `loan_id` → `loans.loan_id` (1:N)<br>`guarantor_id` → `guarantors.guarantor_id` (1:N) |
+| `financial_reports` | Годовая учебная отчётность с выручкой и чистой прибылью. | `report_id` | `borrower_id` → `borrowers.borrower_id` (1:N) |
+| `audit_log` | Служебный журнал изменений. Совпадает с каркасом администратора. | `audit_id` | нет |
+
+### 3.1. Почему схема в 3НФ
+
+- Тип кредита хранится в справочнике. Заявки и договоры ссылаются на его ключ. Сведения о заёмщике хранятся отдельно, а доход и возраст на момент заявки относятся к конкретной заявке.
+- Заявка, договор и его исходный номер хранятся отдельно. `loan_origins` связывает предыдущую заявку с договором, если договор подтверждён историей. Кредиты из бюро остаются отдельным источником.
+- Состояние по месяцам зависит от пары «договор + месяц». Сумма и срок взноса зависят от договора, версии графика и номера взноса. Фактические платежи ссылаются на взнос, поэтому его плановая сумма не дублируется для каждого платежа.
+- Договоры и поручители связаны M:N через `loan_guarantors`. Сумма поручительства зависит от всей пары ключей. `revenue` и `net_profit` относятся к паре `borrower_id`, `report_year`, а оценка залога хранится отдельно от договора.
+
+### 3.2. Типы и ограничения для schema.sql
+
+- `BIGSERIAL` используется для внутренних ключей больших таблиц, `SMALLSERIAL` для небольшого справочника, `BIGINT` для исходных идентификаторов. FK указывает на целочисленный тип ключа без автоинкремента.
+- Суммы из источника храним в `NUMERIC(16,3)`: в платежах и остатках реально есть дробные значения с третьим знаком. Для операционных остатков и учебных сумм с точностью до сотых подходит `NUMERIC(15,2)`. При переводе из Parquet используем десятичные значения и сверяем точность. Исторический баланс и чистая прибыль могут быть отрицательными.
+- `DATE` используется там, где известна календарная дата, `TIMESTAMPTZ` для времени аудита, `SMALLINT` или `INTEGER` для относительных месяцев и дней. Код валюты бюро анонимизирован. Суммы разных валют не складываем.
+- `PRIMARY KEY`, `FOREIGN KEY`, `NOT NULL`, `UNIQUE` и ограничения `CHECK` указаны ниже. FK по умолчанию с `ON DELETE NO ACTION`. Для запросов по заёмщику нужен индекс `CREATE INDEX idx_loans_borrower_id ON loans (borrower_id);` на B-tree. Составные PK месячных таблиц уже индексируют ключ кредита первым полем.
+
+Ограничения, которые проверяют несколько полей одной строки:
+
+- `loan_applications`: `CHECK ((source_split = 'train') = (target IS NOT NULL))`.
+- `loans`: `CHECK (data_origin = 'home_credit' OR principal_amount IS NOT NULL)`.
+
+### 3.3. Правила загрузки
+
+1. Создать один импортный профиль на `SK_ID_CURR` и загрузить заявку в одной транзакции. При повторном импорте переиспользовать `borrower_id` существующей заявки. В исходнике это номер заявки, поэтому по нему нельзя объединить разные заявки человека. `application_date` из зеркала не используем как подтверждённую дату выдачи. Прямые идентификаторы для исторических профилей остаются `NULL`.
+2. Загрузить предыдущие заявки и кредиты из бюро по `SK_ID_CURR`. В проверенной версии `SK_ID_CURR` в объединённых текущих заявках, `SK_ID_PREV` в предыдущих заявках и `SK_ID_BUREAU` в бюро уникальны. У предыдущих заявок и кредитов из бюро есть родительская текущая заявка. Во всех трёх месячных таблицах пары «исходный ID + месяц» уникальны.
+3. Создавать исторический договор по `SK_ID_PREV`, если есть родительская заявка и подтверждение в месячной истории или фактический платёж. Если сумма выдачи, ставка, дата или остаток неизвестны, оставлять `NULL`. Статус без надёжного подтверждения ставить `UNKNOWN`. Плановый и весь фактически уплаченный взнос могут включать проценты, поэтому по их разности остаток основного долга не вычисляем.
+4. Для графика объединять строки по `(loan_id, installment_version, installment_number)`. В текущем снимке нет конфликтов плановой даты и суммы для этого ключа. У 653 483 строк ключ графика встречается повторно. В `payments` сохранять каждую строку с фактом платежа, включая частичные платежи. У 2 905 исходных строк одновременно отсутствуют дата и сумма платежа. Для них загружается только план, если есть договор. При повторном импорте той же версии использовать номер файла и строки как ключ записи платежа.
+5. Строки без родителя сохранять с ключом, именем файла и номером строки в локальном отчёте загрузки. В нормализованные таблицы их загружаем после исправления связи. Ниже число таких строк до отбора и проверки остальных ограничений.
+
+| Исходная таблица | Отсутствующий родитель | Строк без родителя |
+| :--- | :--- | :--- |
+| `bureau_balance` | `bureau.SK_ID_BUREAU` | 3 120 184 |
+| `POS_CASH_balance` | `previous_application.SK_ID_PREV` | 340 561 |
+| `credit_card_balance` | `previous_application.SK_ID_PREV` | 1 082 816 |
+| `installments_payments` | `previous_application.SK_ID_PREV` | 1 250 826 |
+
+6. Залоги, поручительства и финансовые отчёты генерировать только для выбранных учебных сценариев и помечать `synthetic`. Для отчётности нужен `borrower_id` из учебных профилей, для залогов и поручительств `loan_id` из договоров. Доход из заявки не подставлять вместо выручки или чистой прибыли. Для проверки лимита в 50 % использовать выручку за предыдущий год и суммы в одной учебной валюте. Межтабличные правила и аудит реализуются в `triggers_functions.sql`, поскольку `CHECK` проверяет поля одной строки. [Ограничения PostgreSQL](https://www.postgresql.org/docs/16/ddl-constraints.html)
 
 ## 4. Карта данных
 
-| Источник данных | Сущность | Атрибут | Тип данных | Пример значения | Обязательность | Уникальность | Примечание |
-| :--- | :--- | :--- | :--- | :--- | :-: | :-: | :--- |
-| `[CSV / Справочник]` | `borrowers` | `borrower_id` | `BIGSERIAL` | `100452` | Да | Да | Открытые (тех. ID) |
-| `[CSV]` | `borrowers` | `full_name` | `VARCHAR(255)` | `Иванов И.И.` | Да | Нет | ПДн (152-ФЗ) |
-| `[CSV]` | `borrowers` | `tax_id` | `VARCHAR(12)` | `770123456789` | Да | Да | ПДн (152-ФЗ) |
-| `[CSV]` | `loans` | `principal_amount` | `NUMERIC(15,2)` | `1500000.00` | Да | Нет | Коммерческая тайна |
+В таблице 94 полей. В колонке «Уникальность» указана уникальность отдельного поля. Для составных ключей набор полей указан в примечании. Примеры условные. Для nullable-полей проверка `CHECK` допускает `NULL`, если отдельно не указано другое условие.
 
-*(Заполните для всех ключевых атрибутов всех 8+ сущностей.)*
+| Источник данных | Сущность | Атрибут | Тип данных | Пример значения | Обязательность | Уникальность | Примечание |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Генерация ключа в БД | `borrowers` | `borrower_id` | `BIGSERIAL` | `1001` | Да | Да | Служебный ключ. PK |
+| Операционный ввод / учебная генерация | `borrowers` | `full_name` | `VARCHAR(255)` | `Учебный клиент 001` | Нет | Нет | ПДн. `CHECK (btrim(full_name) <> '')` |
+| Операционный ввод, для датасета NULL | `borrowers` | `tax_id` | `VARCHAR(12)` | `NULL` | Нет | Да | ПДн. UNIQUE для заполненных значений, NULL может повторяться. `CHECK (tax_id ~ '^[0-9]{12}$')` |
+| Генерация ключа в БД | `loan_types` | `loan_type_id` | `SMALLSERIAL` | `1` | Да | Да | Открытые. PK |
+| Метка источника при загрузке | `loan_types` | `source_system` | `VARCHAR(12)` | `home_credit` | Да | Нет | Открытые. часть UNIQUE `(source_system, type_name)`. `CHECK (source_system IN ('home_credit', 'bureau', 'operational'))` |
+| NAME_CONTRACT_TYPE / bureau.CREDIT_TYPE | `loan_types` | `type_name` | `VARCHAR(100)` | `Cash loans` | Да | Нет | Открытые. часть UNIQUE `(source_system, type_name)`. `CHECK (btrim(type_name) <> '')` |
+| application_train_dated / application_test: SK_ID_CURR | `loan_applications` | `application_id` | `BIGINT` | `100002` | Да | Да | Служебный ключ. PK. `CHECK (application_id > 0)` |
+| Связь с созданным профилем | `loan_applications` | `borrower_id` | `BIGINT` | `1001` | Да | Нет | Служебный ключ. FK → `borrowers.borrower_id` |
+| application_train_dated / application_test: NAME_CONTRACT_TYPE | `loan_applications` | `loan_type_id` | `SMALLINT` | `1` | Да | Нет | Открытые. FK → `loan_types.loan_type_id` |
+| application_train_dated / application_test: DAYS_BIRTH | `loan_applications` | `birth_day_offset` | `INTEGER` | `-9461` | Да | Нет | ПДн. `CHECK (birth_day_offset < 0)` |
+| application_train_dated / application_test: NAME_INCOME_TYPE | `loan_applications` | `income_type` | `VARCHAR(50)` | `Working` | Да | Нет | ПДн. `CHECK (btrim(income_type) <> '')` |
+| application_train_dated / application_test: AMT_INCOME_TOTAL | `loan_applications` | `declared_income` | `NUMERIC(16,3)` | `202500.000` | Да | Нет | ПДн. `CHECK (declared_income >= 0)` |
+| application_train_dated / application_test: AMT_CREDIT | `loan_applications` | `credit_amount` | `NUMERIC(16,3)` | `406597.500` | Да | Нет | Финансовые сведения. `CHECK (credit_amount > 0)` |
+| application_train_dated / application_test: AMT_ANNUITY | `loan_applications` | `annuity_amount` | `NUMERIC(16,3)` | `24700.500` | Нет | Нет | Финансовые сведения. `CHECK (annuity_amount >= 0)` |
+| Имя исходной таблицы | `loan_applications` | `source_split` | `VARCHAR(5)` | `train` | Да | Нет | Открытые. `CHECK (source_split IN ('train', 'test'))` |
+| application_train_dated.TARGET | `loan_applications` | `target` | `BOOLEAN` | `true` | Нет | Нет | Финансовые сведения |
+| previous_application.SK_ID_PREV | `previous_applications` | `previous_application_id` | `BIGINT` | `1000001` | Да | Да | Служебный ключ. PK. `CHECK (previous_application_id > 0)` |
+| previous_application.SK_ID_CURR | `previous_applications` | `application_id` | `BIGINT` | `100002` | Да | Нет | Служебный ключ. FK → `loan_applications.application_id` |
+| previous_application.NAME_CONTRACT_TYPE | `previous_applications` | `loan_type_id` | `SMALLINT` | `1` | Да | Нет | Открытые. FK → `loan_types.loan_type_id` |
+| previous_application.AMT_APPLICATION | `previous_applications` | `requested_amount` | `NUMERIC(16,3)` | `200000.000` | Да | Нет | Финансовые сведения. `CHECK (requested_amount >= 0)` |
+| previous_application.AMT_CREDIT | `previous_applications` | `credit_amount` | `NUMERIC(16,3)` | `180000.000` | Нет | Нет | Финансовые сведения. `CHECK (credit_amount >= 0)` |
+| previous_application.NAME_CONTRACT_STATUS | `previous_applications` | `application_status` | `VARCHAR(24)` | `Approved` | Да | Нет | Финансовые сведения. `CHECK (application_status IN ('Approved', 'Canceled', 'Refused', 'Unused offer'))` |
+| previous_application.DAYS_DECISION | `previous_applications` | `decision_day_offset` | `INTEGER` | `-421` | Да | Нет | Финансовые сведения. `CHECK (decision_day_offset <= 0)` |
+| Генерация ключа в БД | `loans` | `loan_id` | `BIGSERIAL` | `5001` | Да | Да | Служебный ключ. PK |
+| Связь с заёмщиком | `loans` | `borrower_id` | `BIGINT` | `1001` | Да | Нет | Служебный ключ. FK → `borrowers.borrower_id` |
+| Тип продукта по договору | `loans` | `loan_type_id` | `SMALLINT` | `1` | Да | Нет | Открытые. FK → `loan_types.loan_type_id` |
+| previous_application.AMT_CREDIT подтверждённого договора / учебная генерация / операционный ввод | `loans` | `principal_amount` | `NUMERIC(16,3)` | `180000.000` | Нет | Нет | Финансовые сведения. `CHECK (principal_amount > 0)` |
+| Операционный ввод / учебная генерация | `loans` | `interest_rate` | `NUMERIC(5,2)` | `13.50` | Нет | Нет | Финансовые сведения. `CHECK (interest_rate BETWEEN 0 AND 100)` |
+| Операционный ввод / учебная генерация | `loans` | `issue_date` | `DATE` | `2026-02-01` | Нет | Нет | Финансовые сведения |
+| Операционный ввод / статус, подтверждённый историей | `loans` | `status` | `VARCHAR(20)` | `PENDING` | Да | Нет | Финансовые сведения. `CHECK (status IN ('PENDING', 'ACTIVE', 'CLOSED', 'DEFAULTED', 'UNKNOWN'))`. `DEFAULT 'PENDING'` |
+| Операционный ввод / учебная генерация | `loans` | `outstanding_principal` | `NUMERIC(15,2)` | `103500.00` | Нет | Нет | Финансовые сведения. `CHECK (outstanding_principal >= 0)` |
+| Метка происхождения | `loans` | `data_origin` | `VARCHAR(12)` | `home_credit` | Да | Нет | Открытые. `CHECK (data_origin IN ('home_credit', 'synthetic', 'operational'))`. `DEFAULT 'operational'` |
+| Идентификатор договора | `loan_origins` | `loan_id` | `BIGINT` | `5001` | Да | Да | Служебный ключ. PK. FK → `loans.loan_id` |
+| previous_application.SK_ID_PREV | `loan_origins` | `previous_application_id` | `BIGINT` | `1000001` | Да | Да | Служебный ключ. FK → `previous_applications.previous_application_id` |
+| bureau.SK_ID_BUREAU | `bureau_loans` | `bureau_loan_id` | `BIGINT` | `5714464` | Да | Да | Служебный ключ. PK. `CHECK (bureau_loan_id > 0)` |
+| bureau.SK_ID_CURR | `bureau_loans` | `application_id` | `BIGINT` | `100002` | Да | Нет | Служебный ключ. FK → `loan_applications.application_id` |
+| bureau.CREDIT_TYPE | `bureau_loans` | `loan_type_id` | `SMALLINT` | `12` | Да | Нет | Открытые. FK → `loan_types.loan_type_id` |
+| bureau.CREDIT_ACTIVE | `bureau_loans` | `credit_status` | `VARCHAR(24)` | `Active` | Да | Нет | Финансовые сведения. `CHECK (credit_status IN ('Active', 'Bad debt', 'Closed', 'Sold'))` |
+| bureau.CREDIT_CURRENCY | `bureau_loans` | `currency_code` | `VARCHAR(20)` | `currency 1` | Да | Нет | Открытые. `CHECK (btrim(currency_code) <> '')` |
+| bureau.DAYS_CREDIT | `bureau_loans` | `credit_day_offset` | `INTEGER` | `-497` | Да | Нет | Финансовые сведения. `CHECK (credit_day_offset <= 0)` |
+| bureau.AMT_CREDIT_SUM | `bureau_loans` | `credit_amount` | `NUMERIC(16,3)` | `150000.000` | Нет | Нет | Финансовые сведения. `CHECK (credit_amount >= 0)` |
+| bureau.AMT_CREDIT_SUM_DEBT | `bureau_loans` | `outstanding_amount` | `NUMERIC(16,3)` | `40000.000` | Нет | Нет | Финансовые сведения |
+| bureau.AMT_CREDIT_SUM_OVERDUE | `bureau_loans` | `overdue_amount` | `NUMERIC(16,3)` | `0.000` | Да | Нет | Финансовые сведения. `CHECK (overdue_amount >= 0)` |
+| bureau_balance.SK_ID_BUREAU | `bureau_monthly_statuses` | `bureau_loan_id` | `BIGINT` | `5714464` | Да | Нет | Служебный ключ. часть PK `(bureau_loan_id, month_offset)`. FK → `bureau_loans.bureau_loan_id` |
+| bureau_balance.MONTHS_BALANCE | `bureau_monthly_statuses` | `month_offset` | `SMALLINT` | `-3` | Да | Нет | Финансовые сведения. часть PK `(bureau_loan_id, month_offset)`. `CHECK (month_offset <= 0)` |
+| bureau_balance.STATUS | `bureau_monthly_statuses` | `status_code` | `CHAR(1)` | `C` | Да | Нет | Финансовые сведения. `CHECK (status_code IN ('0', '1', '2', '3', '4', '5', 'C', 'X'))` |
+| POS_CASH_balance.SK_ID_PREV через loan_origins | `pos_cash_monthly_balances` | `loan_id` | `BIGINT` | `5001` | Да | Нет | Служебный ключ. часть PK `(loan_id, month_offset)`. FK → `loans.loan_id` |
+| POS_CASH_balance.MONTHS_BALANCE | `pos_cash_monthly_balances` | `month_offset` | `SMALLINT` | `-8` | Да | Нет | Финансовые сведения. часть PK `(loan_id, month_offset)`. `CHECK (month_offset <= 0)` |
+| POS_CASH_balance.NAME_CONTRACT_STATUS | `pos_cash_monthly_balances` | `contract_status` | `VARCHAR(24)` | `Active` | Да | Нет | Финансовые сведения. `CHECK (btrim(contract_status) <> '')` |
+| POS_CASH_balance.CNT_INSTALMENT_FUTURE | `pos_cash_monthly_balances` | `remaining_installments` | `SMALLINT` | `6` | Нет | Нет | Финансовые сведения. `CHECK (remaining_installments >= 0)` |
+| POS_CASH_balance.SK_DPD | `pos_cash_monthly_balances` | `days_past_due` | `INTEGER` | `12` | Да | Нет | Финансовые сведения. `CHECK (days_past_due >= 0)` |
+| credit_card_balance.SK_ID_PREV через loan_origins | `card_monthly_balances` | `loan_id` | `BIGINT` | `5002` | Да | Нет | Служебный ключ. часть PK `(loan_id, month_offset)`. FK → `loans.loan_id` |
+| credit_card_balance.MONTHS_BALANCE | `card_monthly_balances` | `month_offset` | `SMALLINT` | `-1` | Да | Нет | Финансовые сведения. часть PK `(loan_id, month_offset)`. `CHECK (month_offset <= 0)` |
+| credit_card_balance.AMT_BALANCE | `card_monthly_balances` | `balance_amount` | `NUMERIC(16,3)` | `14600.000` | Да | Нет | Финансовые сведения |
+| credit_card_balance.AMT_CREDIT_LIMIT_ACTUAL | `card_monthly_balances` | `credit_limit` | `NUMERIC(16,3)` | `50000.000` | Да | Нет | Финансовые сведения. `CHECK (credit_limit >= 0)` |
+| credit_card_balance.SK_DPD | `card_monthly_balances` | `days_past_due` | `INTEGER` | `0` | Да | Нет | Финансовые сведения. `CHECK (days_past_due >= 0)` |
+| Генерация ключа в БД | `loan_installments` | `installment_id` | `BIGSERIAL` | `90001` | Да | Да | Служебный ключ. PK |
+| installments_payments.SK_ID_PREV через loan_origins | `loan_installments` | `loan_id` | `BIGINT` | `5001` | Да | Нет | Служебный ключ. FK → `loans.loan_id`. часть UNIQUE `(loan_id, installment_version, installment_number)` |
+| installments_payments.NUM_INSTALMENT_VERSION | `loan_installments` | `installment_version` | `SMALLINT` | `1` | Да | Нет | Финансовые сведения. часть UNIQUE `(loan_id, installment_version, installment_number)`. `CHECK (installment_version >= 0)` |
+| installments_payments.NUM_INSTALMENT_NUMBER | `loan_installments` | `installment_number` | `SMALLINT` | `2` | Да | Нет | Финансовые сведения. часть UNIQUE `(loan_id, installment_version, installment_number)`. `CHECK (installment_number > 0)` |
+| installments_payments.DAYS_INSTALMENT | `loan_installments` | `due_day_offset` | `INTEGER` | `-30` | Да | Нет | Финансовые сведения |
+| installments_payments.AMT_INSTALMENT | `loan_installments` | `scheduled_amount` | `NUMERIC(16,3)` | `10000.000` | Да | Нет | Финансовые сведения. `CHECK (scheduled_amount >= 0)` |
+| Генерация ключа в БД | `payments` | `payment_id` | `BIGSERIAL` | `170001` | Да | Да | Служебный ключ. PK |
+| Связь по исходному ключу взноса | `payments` | `installment_id` | `BIGINT` | `90001` | Да | Нет | Служебный ключ. FK → `loan_installments.installment_id` |
+| installments_payments.DAYS_ENTRY_PAYMENT | `payments` | `paid_day_offset` | `INTEGER` | `-28` | Да | Нет | Финансовые сведения |
+| installments_payments.AMT_PAYMENT | `payments` | `paid_amount` | `NUMERIC(16,3)` | `6000.000` | Да | Нет | Финансовые сведения. `CHECK (paid_amount >= 0)` |
+| Номер файла Parquet (0 или 1) | `payments` | `source_part` | `SMALLINT` | `0` | Да | Нет | Служебный ключ. часть UNIQUE `(source_part, source_row_number)`. `CHECK (source_part IN (0, 1))` |
+| Номер строки в исходном файле, с 1 | `payments` | `source_row_number` | `BIGINT` | `174001` | Да | Нет | Служебный ключ. часть UNIQUE `(source_part, source_row_number)`. `CHECK (source_row_number > 0)` |
+| Генерация ключа в БД | `collaterals` | `collateral_id` | `BIGSERIAL` | `901` | Да | Да | Служебный ключ. PK |
+| Учебная связь с договором | `collaterals` | `loan_id` | `BIGINT` | `5003` | Да | Нет | Служебный ключ. FK → `loans.loan_id` |
+| Учебная генерация | `collaterals` | `collateral_type` | `VARCHAR(40)` | `vehicle` | Да | Нет | Открытые. `CHECK (btrim(collateral_type) <> '')` |
+| Учебная генерация | `collaterals` | `appraised_value` | `NUMERIC(15,2)` | `120000.00` | Да | Нет | Финансовые сведения. `CHECK (appraised_value >= 0)` |
+| Учебная генерация | `collaterals` | `appraisal_date` | `DATE` | `2026-02-01` | Да | Нет | Финансовые сведения |
+| Учебная генерация | `collaterals` | `data_origin` | `VARCHAR(12)` | `synthetic` | Да | Нет | Открытые. `CHECK (data_origin IN ('home_credit', 'synthetic', 'operational'))`. `DEFAULT 'synthetic'` |
+| Генерация ключа в БД | `guarantors` | `guarantor_id` | `BIGSERIAL` | `7001` | Да | Да | Служебный ключ. PK |
+| Учебная генерация | `guarantors` | `full_name` | `VARCHAR(255)` | `Учебный поручитель 001` | Да | Нет | ПДн. `CHECK (btrim(full_name) <> '')` |
+| Операционный ввод, для учебного примера NULL | `guarantors` | `tax_id` | `VARCHAR(12)` | `NULL` | Нет | Да | ПДн. UNIQUE для заполненных значений, NULL может повторяться. `CHECK (tax_id ~ '^[0-9]{12}$')` |
+| Учебная генерация | `guarantors` | `data_origin` | `VARCHAR(12)` | `synthetic` | Да | Нет | Открытые. `CHECK (data_origin IN ('home_credit', 'synthetic', 'operational'))`. `DEFAULT 'synthetic'` |
+| Учебная связь с договором | `loan_guarantors` | `loan_id` | `BIGINT` | `5003` | Да | Нет | Служебный ключ. часть PK `(loan_id, guarantor_id)`. FK → `loans.loan_id` |
+| Учебная связь с поручителем | `loan_guarantors` | `guarantor_id` | `BIGINT` | `7001` | Да | Нет | Служебный ключ. часть PK `(loan_id, guarantor_id)`. FK → `guarantors.guarantor_id` |
+| Учебная генерация | `loan_guarantors` | `guarantee_amount` | `NUMERIC(15,2)` | `65000.00` | Да | Нет | Финансовые сведения. `CHECK (guarantee_amount > 0)` |
+| Генерация ключа в БД | `financial_reports` | `report_id` | `BIGSERIAL` | `801` | Да | Да | Служебный ключ. PK |
+| Учебная связь с заёмщиком | `financial_reports` | `borrower_id` | `BIGINT` | `1001` | Да | Нет | Служебный ключ. FK → `borrowers.borrower_id`. часть UNIQUE `(borrower_id, report_year)` |
+| Учебная генерация | `financial_reports` | `report_year` | `SMALLINT` | `2025` | Да | Нет | Финансовые сведения. часть UNIQUE `(borrower_id, report_year)`. `CHECK (report_year BETWEEN 1900 AND 9999)` |
+| Учебная генерация | `financial_reports` | `revenue` | `NUMERIC(15,2)` | `800000.00` | Да | Нет | Финансовые сведения. `CHECK (revenue >= 0)` |
+| Учебная генерация | `financial_reports` | `net_profit` | `NUMERIC(15,2)` | `-12000.00` | Да | Нет | Финансовые сведения |
+| Учебная генерация | `financial_reports` | `data_origin` | `VARCHAR(12)` | `synthetic` | Да | Нет | Открытые. `CHECK (data_origin IN ('home_credit', 'synthetic', 'operational'))`. `DEFAULT 'synthetic'` |
+| Генерация ключа в БД | `audit_log` | `audit_id` | `BIGSERIAL` | `10001` | Да | Да | Закрытый аудит. PK |
+| sql/triggers_functions.sql | `audit_log` | `changed_at` | `TIMESTAMPTZ` | `2026-12-03 15:10:00+03` | Да | Нет | Закрытый аудит. `DEFAULT NOW()` |
+| sql/triggers_functions.sql | `audit_log` | `changed_by` | `TEXT` | `credit_operator` | Да | Нет | Закрытый аудит. `DEFAULT CURRENT_USER` |
+| Триггер аудита, TG_TABLE_NAME | `audit_log` | `table_name` | `TEXT` | `loans` | Да | Нет | Закрытый аудит |
+| Триггер аудита, TG_OP | `audit_log` | `operation` | `VARCHAR(10)` | `UPDATE` | Да | Нет | Закрытый аудит. `CHECK (operation IN ('INSERT', 'UPDATE', 'DELETE'))` |
+| to_jsonb(OLD) в триггере | `audit_log` | `old_data` | `JSONB` | `{"status":"PENDING"}` | Нет | Нет | Закрытый аудит |
+| to_jsonb(NEW) в триггере | `audit_log` | `new_data` | `JSONB` | `{"status":"ACTIVE"}` | Нет | Нет | Закрытый аудит |
 
 ## 5. Классификация данных
 
-- **Персональные данные (152-ФЗ):** `[перечислить конкретные таблицы и колонки]`
-- **Коммерческая тайна (98-ФЗ / 149-ФЗ):** `[перечислить конкретные таблицы и колонки]`
-- **Открытые данные:** `[перечислить справочники и нечувствительные атрибуты]`
+### 5.1. Персональные данные (152-ФЗ)
+
+В рабочей базе ФИО и ИНН относятся к ПДн. Возраст на момент заявки, тип и сумма дохода могут относиться к ПДн при привязке к человеку. Для связующих ключей и связанных строк применяем те же ограничения, если они позволяют восстановить профиль заявителя. Учебные примеры и ID из публичного источника обрабатываем с учётом этого разделения. [Статья 3 152-ФЗ](https://mintrud.gov.ru/docs/laws/130)
+
+| Таблица | Поля |
+| :--- | :--- |
+| `borrowers` | `full_name`, `tax_id` |
+| `loan_applications` | `birth_day_offset`, `income_type`, `declared_income` |
+| `guarantors` | `full_name`, `tax_id` |
+
+### 5.2. Коммерческая тайна и закрытые данные (98-ФЗ и 149-ФЗ)
+
+В проекте суммы договоров, ставки, остатки, статусы риска, платежи, оценки залогов и финансовую отчётность считаем данными ограниченного доступа. В реальной организации коммерческая тайна требует введённого обладателем режима. Для аудита нужен отдельный доступ администратора: `old_data` и `new_data` могут содержать значения из закрытых полей. [98-ФЗ](https://rospatent.gov.ru/ru/documents/fed-zakon-98-29072004/download#page=1) · [149-ФЗ, статья 9](https://www.mos.ru/upload/content/files/49f9413d933d184672cf64f8b9b94f1e/2Federalniizakonot27_07_2006N149-FZ%28red_ot12_12_2023.pdf#page=9)
+
+| Таблица | Поля |
+| :--- | :--- |
+| `loan_applications` | `credit_amount`, `annuity_amount`, `target` |
+| `previous_applications` | `requested_amount`, `credit_amount`, `application_status`, `decision_day_offset` |
+| `loans` | `principal_amount`, `interest_rate`, `issue_date`, `status`, `outstanding_principal` |
+| `bureau_loans` | `credit_status`, `credit_day_offset`, `credit_amount`, `outstanding_amount`, `overdue_amount` |
+| `bureau_monthly_statuses` | `month_offset`, `status_code` |
+| `pos_cash_monthly_balances` | `month_offset`, `contract_status`, `remaining_installments`, `days_past_due` |
+| `card_monthly_balances` | `month_offset`, `balance_amount`, `credit_limit`, `days_past_due` |
+| `loan_installments` | `installment_version`, `installment_number`, `due_day_offset`, `scheduled_amount` |
+| `payments` | `paid_day_offset`, `paid_amount` |
+| `collaterals` | `appraised_value`, `appraisal_date` |
+| `loan_guarantors` | `guarantee_amount` |
+| `financial_reports` | `report_year`, `revenue`, `net_profit` |
+| `audit_log` | `audit_id`, `changed_at`, `changed_by`, `table_name`, `operation`, `old_data`, `new_data` |
+
+### 5.3. Открытые данные
+
+Как открытые используем отдельные справочники типов кредитов и кодов валют, признаки происхождения и деления источника. Эти значения можно показывать в агрегатах. Технические ключи в строках заявок, платежей и договоров отдельно не выгружаем. Публичный CSV формируем из разрешённой витрины без прямых идентификаторов и строк аудита.
+
+| Таблица | Поля |
+| :--- | :--- |
+| `loan_types` | `loan_type_id`, `source_system`, `type_name` |
+| `loan_applications` | `loan_type_id`, `source_split` |
+| `previous_applications` | `loan_type_id` |
+| `loans` | `loan_type_id`, `data_origin` |
+| `bureau_loans` | `loan_type_id`, `currency_code` |
+| `collaterals` | `collateral_type`, `data_origin` |
+| `guarantors` | `data_origin` |
+| `financial_reports` | `data_origin` |
