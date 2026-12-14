@@ -1,0 +1,217 @@
+[
+  {
+    "phase": "before",
+    "query": 1,
+    "postmaster": "2026-12-14T01:06:31.319840+03:00",
+    "ms": 68.045,
+    "shared_read": 3359,
+    "shared_hit": 3423,
+    "rows": 5,
+    "sha256": "d6583bfda12fecd021519b28a2c5d53d4623020456c9ad5aaae74091b5f39aeb",
+    "scans": [
+      "Seq Scan financial_reports",
+      "Seq Scan financial_reports",
+      "Bitmap Heap Scan loans"
+    ],
+    "joins": [
+      "Hash Join",
+      "Nested Loop"
+    ],
+    "indexes": [
+      "idx_loans_borrower_id"
+    ]
+  },
+  {
+    "phase": "before",
+    "query": 2,
+    "postmaster": "2026-12-14T01:06:32.726957+03:00",
+    "ms": 526.504,
+    "shared_read": 13899,
+    "shared_hit": 4836,
+    "rows": 82636,
+    "sha256": "9f77c747faf49822d8781f8e3b6055444f2470093ac85c282305da6b0f7d2588",
+    "scans": [
+      "Seq Scan loans",
+      "Seq Scan collaterals"
+    ],
+    "joins": [
+      "Hash Join"
+    ],
+    "indexes": []
+  },
+  {
+    "phase": "before",
+    "query": 4,
+    "postmaster": "2026-12-14T01:06:35.056902+03:00",
+    "ms": 1235.347,
+    "shared_read": 15730,
+    "shared_hit": 9,
+    "rows": 20,
+    "sha256": "2f880e449cac46d8a73466ee5edfc85fd1e5ed3fab194aba0c38e721cee538f0",
+    "scans": [
+      "Seq Scan loan_applications",
+      "Seq Scan loans"
+    ],
+    "joins": [
+      "Hash Join"
+    ],
+    "indexes": []
+  },
+  {
+    "phase": "before",
+    "query": 5,
+    "postmaster": "2026-12-14T01:06:38.640705+03:00",
+    "ms": 100.526,
+    "shared_read": 22902,
+    "shared_hit": 96,
+    "rows": 24,
+    "sha256": "5ab8baa2eec609e2eded8da3e5e2afab3e470175fa417b024708e28130ea4b9f",
+    "scans": [
+      "Seq Scan loans",
+      "Seq Scan loans"
+    ],
+    "joins": [
+      "Merge Join",
+      "Nested Loop"
+    ],
+    "indexes": []
+  },
+  {
+    "phase": "before",
+    "query": 7,
+    "postmaster": "2026-12-14T01:06:40.107379+03:00",
+    "ms": 169.247,
+    "shared_read": 18334,
+    "shared_hit": 33,
+    "rows": 12,
+    "sha256": "cd7eeaa2d365e80c7bf0feba5b6172ccdc953cf5b4ead281efba34d5154aebe3",
+    "scans": [
+      "Seq Scan bureau_loans",
+      "Seq Scan loan_types"
+    ],
+    "joins": [
+      "Hash Join"
+    ],
+    "indexes": []
+  },
+  {
+    "phase": "after",
+    "query": 1,
+    "postmaster": "2026-12-14T01:06:43.869862+03:00",
+    "ms": 0.727,
+    "shared_read": 33,
+    "shared_hit": 15,
+    "rows": 5,
+    "sha256": "d6583bfda12fecd021519b28a2c5d53d4623020456c9ad5aaae74091b5f39aeb",
+    "scans": [
+      "Index Only Scan financial_reports",
+      "Index Only Scan financial_reports",
+      "Bitmap Heap Scan loans"
+    ],
+    "joins": [
+      "Hash Join",
+      "Nested Loop"
+    ],
+    "indexes": [
+      "ix_profit_year",
+      "ix_profit_year",
+      "idx_loans_borrower_id"
+    ]
+  },
+  {
+    "phase": "after",
+    "query": 2,
+    "postmaster": "2026-12-14T01:06:45.197930+03:00",
+    "ms": 543.28,
+    "shared_read": 13899,
+    "shared_hit": 4836,
+    "rows": 82636,
+    "sha256": "9f77c747faf49822d8781f8e3b6055444f2470093ac85c282305da6b0f7d2588",
+    "scans": [
+      "Seq Scan loans",
+      "Seq Scan collaterals"
+    ],
+    "joins": [
+      "Hash Join"
+    ],
+    "indexes": []
+  },
+  {
+    "phase": "after",
+    "query": 4,
+    "postmaster": "2026-12-14T01:06:47.540808+03:00",
+    "ms": 854.031,
+    "shared_read": 6392,
+    "shared_hit": 6,
+    "rows": 20,
+    "sha256": "2f880e449cac46d8a73466ee5edfc85fd1e5ed3fab194aba0c38e721cee538f0",
+    "scans": [
+      "Index Only Scan loans",
+      "Seq Scan loan_applications"
+    ],
+    "joins": [
+      "Merge Join"
+    ],
+    "indexes": [
+      "ix_active_debt"
+    ]
+  },
+  {
+    "phase": "after",
+    "query": 5,
+    "postmaster": "2026-12-14T01:06:50.450838+03:00",
+    "ms": 76.716,
+    "shared_read": 1773,
+    "shared_hit": 6,
+    "rows": 24,
+    "sha256": "5ab8baa2eec609e2eded8da3e5e2afab3e470175fa417b024708e28130ea4b9f",
+    "scans": [
+      "Index Only Scan loans",
+      "Index Only Scan loans"
+    ],
+    "joins": [
+      "Merge Join",
+      "Nested Loop"
+    ],
+    "indexes": [
+      "ix_issuance",
+      "ix_issuance"
+    ]
+  },
+  {
+    "phase": "after",
+    "query": 7,
+    "postmaster": "2026-12-14T01:06:51.980004+03:00",
+    "ms": 165.442,
+    "shared_read": 18334,
+    "shared_hit": 33,
+    "rows": 12,
+    "sha256": "cd7eeaa2d365e80c7bf0feba5b6172ccdc953cf5b4ead281efba34d5154aebe3",
+    "scans": [
+      "Seq Scan bureau_loans",
+      "Seq Scan loan_types"
+    ],
+    "joins": [
+      "Hash Join"
+    ],
+    "indexes": []
+  },
+  {
+    "phase": "original",
+    "query": 7,
+    "postmaster": "2026-12-14T01:06:53.609220+03:00",
+    "ms": 260.283,
+    "shared_read": 18334,
+    "shared_hit": 41,
+    "rows": 12,
+    "sha256": "cd7eeaa2d365e80c7bf0feba5b6172ccdc953cf5b4ead281efba34d5154aebe3",
+    "scans": [
+      "Seq Scan bureau_loans",
+      "Seq Scan loan_types"
+    ],
+    "joins": [
+      "Hash Join"
+    ],
+    "indexes": []
+  }
+]
