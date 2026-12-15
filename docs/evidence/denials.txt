@@ -1,0 +1,49 @@
+\set VERBOSITY terse
+\set ON_ERROR_STOP off
+SET ROLE credit_analyst;
+SET
+SELECT * FROM public.v_borrowers_anonymized ORDER BY 1;
+ loan_count_band | borrower_count | open_loan_pct 
+-----------------+----------------+---------------
+ 1               |             43 |          69.8
+ 2-3             |             12 |              
+(2 rows)
+
+SELECT * FROM public.mv_borrower_risk_mart ORDER BY 1;
+ risk_level | borrower_count | avg_active_debt 
+------------+----------------+-----------------
+ HIGH       |             12 |           60000
+ LOW        |             31 |           89000
+ MEDIUM     |             13 |           61000
+(3 rows)
+
+SELECT * FROM public.borrowers LIMIT 1;
+ERROR:  permission denied for table borrowers
+DELETE FROM public.loans WHERE false;
+ERROR:  permission denied for table loans
+SELECT * FROM public.guarantors LIMIT 1;
+ERROR:  permission denied for table guarantors
+RESET ROLE;
+RESET
+SET ROLE credit_operator;
+SET
+DELETE FROM public.payments WHERE false;
+ERROR:  permission denied for table payments
+SELECT * FROM public.audit_log LIMIT 1;
+ERROR:  permission denied for table audit_log
+RESET ROLE;
+RESET
+SET ROLE loan_committee;
+SET
+UPDATE public.loans SET principal_amount=1 WHERE false;
+ERROR:  permission denied for table loans
+RESET ROLE;
+RESET
+SET ROLE db_admin;
+SET
+DELETE FROM public.audit_log WHERE false;
+ERROR:  permission denied for table audit_log
+UPDATE public.audit_log SET changed_by='demo' WHERE false;
+ERROR:  permission denied for table audit_log
+RESET ROLE;
+RESET

@@ -1,0 +1,48 @@
+\set VERBOSITY terse
+\set ON_ERROR_STOP off
+BEGIN;
+BEGIN
+SELECT borrower_id, report_year, revenue, revenue/2 AS max_loan
+FROM public.financial_reports WHERE borrower_id=100001
+ORDER BY report_year DESC LIMIT 1;
+ borrower_id | report_year |  revenue   |       max_loan       
+-------------+-------------+------------+----------------------
+      100001 |        2025 | 4800000.00 | 2400000.000000000000
+(1 row)
+
+SAVEPOINT boundary;
+SAVEPOINT
+INSERT INTO public.loans(borrower_id,loan_type_id,principal_amount)
+VALUES (100001,1,2400000) RETURNING principal_amount;
+ principal_amount 
+------------------
+      2400000.000
+(1 row)
+
+INSERT 0 1
+SAVEPOINT too_much;
+SAVEPOINT
+INSERT INTO public.loans(borrower_id,loan_type_id,principal_amount)
+VALUES (100001,1,2400000.001);
+ERROR:  Сумма 2400000.001 превышает 50% выручки. Лимит 2400000.000 за 2025 год
+\echo SQLSTATE :SQLSTATE
+SQLSTATE 23514
+ROLLBACK TO too_much;
+ROLLBACK
+UPDATE public.loans SET principal_amount=2400001 WHERE loan_id=1;
+ERROR:  Сумма 2400001.000 превышает 50% выручки. Лимит 2400000.000 за 2025 год
+\echo SQLSTATE :SQLSTATE
+SQLSTATE 23514
+ROLLBACK TO boundary;
+ROLLBACK
+SELECT id, public.fn_calculate_credit_risk(id) AS risk
+FROM (VALUES(100008),(200025),(200037)) AS samples(id);
+   id   |  risk  
+--------+--------
+ 100008 | LOW
+ 200025 | MEDIUM
+ 200037 | HIGH
+(3 rows)
+
+ROLLBACK;
+ROLLBACK

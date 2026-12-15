@@ -1,119 +1,113 @@
--- =============================================================================
--- Файл: sql/triggers_functions.sql
--- =============================================================================
-
--- 1. Функция оценки кредитного риска
-CREATE OR REPLACE FUNCTION fn_calculate_credit_risk(p_borrower_id BIGINT)
-RETURNS VARCHAR AS $$
+-- Устанавливает владелец в отдельной БД после schema.sql и queries.sql.
+-- Таблица public.audit_log с двумя JSONB уже создана в schema.sql.
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+BEGIN;
+CREATE OR REPLACE FUNCTION public.fn_calculate_credit_risk(p_borrower_id bigint)
+RETURNS varchar LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-    v_total_debt NUMERIC;
-    v_annual_revenue NUMERIC;
-    v_ratio NUMERIC;
+    debt numeric;
+    turnover numeric;
+    incomplete boolean;
 BEGIN
-    -- Проверяем существование заемщика (ключ borrower_id)
-    IF NOT EXISTS(SELECT 1 FROM borrowers WHERE borrower_id = p_borrower_id) THEN
-        RETURN 'UNKNOWN';
+    IF NOT EXISTS (SELECT FROM public.borrowers WHERE borrower_id = p_borrower_id) THEN
+        RAISE EXCEPTION 'Нет заёмщика %', p_borrower_id USING ERRCODE = 'no_data_found';
     END IF;
+    SELECT COALESCE(SUM(outstanding_principal),0), BOOL_OR(outstanding_principal IS NULL)
+    INTO debt, incomplete FROM public.loans
+    WHERE borrower_id = p_borrower_id AND status = 'ACTIVE';
+    IF incomplete THEN RETURN 'HIGH'; END IF;
+    IF debt = 0 THEN RETURN 'LOW'; END IF;
+    SELECT revenue INTO turnover FROM public.financial_reports
+    WHERE borrower_id = p_borrower_id AND report_year = EXTRACT(YEAR FROM CURRENT_DATE)::int - 1;
+    IF COALESCE(turnover,0) <= 0 OR debt > turnover * 0.50 THEN RETURN 'HIGH'; END IF;
+    IF debt >= turnover * 0.20 THEN RETURN 'MEDIUM'; END IF;
+    RETURN 'LOW';
+END;
+$$;
 
-    -- Считаем сумму активных кредитов (используем principal_amount)
-    SELECT COALESCE(SUM(principal_amount), 0) INTO v_total_debt
-    FROM loans WHERE borrower_id = p_borrower_id AND status = 'ACTIVE';
-
-    IF v_total_debt = 0 THEN RETURN 'LOW'; END IF;
-
-    -- Берем выручку (колонка revenue) за прошлый год
-    SELECT revenue INTO v_annual_revenue
-    FROM financial_reports 
-    WHERE borrower_id = p_borrower_id 
-      AND report_year = EXTRACT(YEAR FROM CURRENT_DATE) - 1;
-
-    IF v_annual_revenue IS NULL OR v_annual_revenue <= 0 THEN RETURN 'HIGH'; END IF;
-
-    v_ratio := v_total_debt / v_annual_revenue;
-    IF v_ratio > 0.5 THEN RETURN 'HIGH';
-    ELSIF v_ratio > 0.3 THEN RETURN 'MEDIUM';
-    ELSE RETURN 'LOW';
-    END IF;
-END; $$ LANGUAGE plpgsql;
-
-
--- 2. Триггер проверки лимита (50% от выручки)
-CREATE OR REPLACE FUNCTION fn_check_loan_limit()
-RETURNS TRIGGER AS $$
-DECLARE v_annual_revenue NUMERIC;
+-- Лимит относится к сумме одного договора. Обновление статуса погашения
+-- само по себе не является новой выдачей. Активацию всё равно проверяем.
+CREATE OR REPLACE FUNCTION public.fn_check_loan_limit() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    turnover numeric;
+    yr integer := EXTRACT(YEAR FROM CURRENT_DATE)::int - 1;
 BEGIN
-    -- Берем выручку за прошлый год
-    SELECT revenue INTO v_annual_revenue
-    FROM financial_reports 
-    WHERE borrower_id = NEW.borrower_id 
-      AND report_year = EXTRACT(YEAR FROM CURRENT_DATE) - 1;
-
-    IF v_annual_revenue IS NULL THEN
-        RAISE EXCEPTION 'Отсутствует финотчетность за прошлый год для заемщика %', NEW.borrower_id USING ERRCODE = 'check_violation';
+    IF TG_OP = 'UPDATE' AND NEW.principal_amount IS NOT DISTINCT FROM OLD.principal_amount
+       AND NEW.borrower_id = OLD.borrower_id
+       AND NOT (NEW.status = 'ACTIVE' AND OLD.status <> 'ACTIVE') THEN RETURN NEW; END IF;
+    SELECT revenue INTO turnover FROM public.financial_reports
+    WHERE borrower_id = NEW.borrower_id AND report_year = yr;
+    IF COALESCE(turnover, 0) <= 0 THEN
+        RAISE EXCEPTION 'Нет положительной выручки за % год', yr USING ERRCODE = 'check_violation';
     END IF;
-
-    IF v_annual_revenue <= 0 THEN
-        RAISE EXCEPTION 'Выручка заемщика % равна нулю или отрицательна', NEW.borrower_id USING ERRCODE = 'check_violation';
+    IF NEW.principal_amount IS NULL OR NEW.principal_amount <= 0 THEN
+        RAISE EXCEPTION 'Укажите положительную сумму кредита' USING ERRCODE = 'check_violation';
     END IF;
-
-    -- Проверка лимита
-    IF NEW.principal_amount > v_annual_revenue * 0.5 THEN
-        RAISE EXCEPTION 'Сумма кредита (%) превышает 50%% выручки за прошлый год (%)', NEW.principal_amount, v_annual_revenue USING ERRCODE = 'check_violation';
+    IF NEW.principal_amount > turnover * 0.5 THEN
+        RAISE EXCEPTION 'Сумма % превышает 50%% выручки. Лимит % за % год',
+            NEW.principal_amount, turnover * 0.5, yr USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
-END; $$ LANGUAGE plpgsql;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_loans_limit ON public.loans;
+CREATE TRIGGER trg_loans_limit BEFORE INSERT OR UPDATE ON public.loans
+    FOR EACH ROW EXECUTE FUNCTION public.fn_check_loan_limit();
 
-CREATE TRIGGER trg_loans_limit
-BEFORE INSERT OR UPDATE OF principal_amount, borrower_id ON loans
-FOR EACH ROW EXECUTE FUNCTION fn_check_loan_limit();
-
-
--- 3. Аудит
-CREATE TABLE IF NOT EXISTS audit_log (
-    audit_id    BIGSERIAL PRIMARY KEY,
-    changed_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    changed_by  TEXT        NOT NULL DEFAULT CURRENT_USER,
-    table_name  TEXT        NOT NULL,
-    operation   VARCHAR(10) NOT NULL CHECK (operation IN ('INSERT', 'UPDATE', 'DELETE')),
-    old_data    JSONB,
-    new_data    JSONB
-);
-
-CREATE OR REPLACE FUNCTION fn_audit_trigger()
-RETURNS TRIGGER AS $$
+-- После передачи функции audit_writer текущий пользователь внутри неё служебный.
+-- Логин подключения и фактическую роль сохраняем раздельно в одной строке.
+CREATE OR REPLACE FUNCTION public.fn_audit_trigger() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    actor text := SESSION_USER;
+    actual_role text := current_setting('role', true);
+    hidden text[] := ARRAY['full_name','tax_id','passport','phone','email','address','contacts'];
 BEGIN
-    IF TG_OP = 'INSERT' THEN
-        INSERT INTO audit_log (table_name, operation, new_data) VALUES (TG_TABLE_NAME, TG_OP, to_jsonb(NEW));
-        RETURN NEW;
-    ELSIF TG_OP = 'UPDATE' THEN
-        INSERT INTO audit_log (table_name, operation, old_data, new_data) VALUES (TG_TABLE_NAME, TG_OP, to_jsonb(OLD), to_jsonb(NEW));
-        RETURN NEW;
-    ELSIF TG_OP = 'DELETE' THEN
-        INSERT INTO audit_log (table_name, operation, old_data) VALUES (TG_TABLE_NAME, TG_OP, to_jsonb(OLD));
-        RETURN OLD;
+    IF actual_role IS NOT NULL AND actual_role NOT IN ('none', SESSION_USER::text) THEN
+        actor := actor || ' / ' || actual_role;
     END IF;
+    INSERT INTO public.audit_log(changed_by, table_name, operation, old_data, new_data)
+    VALUES (actor, TG_TABLE_NAME, TG_OP,
+            CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) - hidden END,
+            CASE WHEN TG_OP <> 'DELETE' THEN to_jsonb(NEW) - hidden END);
     RETURN NULL;
-END; $$ LANGUAGE plpgsql;
+END;
+$$;
 
-CREATE TRIGGER trg_audit_borrowers AFTER INSERT OR UPDATE OR DELETE ON borrowers FOR EACH ROW EXECUTE FUNCTION fn_audit_trigger();
-CREATE TRIGGER trg_audit_guarantors AFTER INSERT OR UPDATE OR DELETE ON guarantors FOR EACH ROW EXECUTE FUNCTION fn_audit_trigger();
-CREATE TRIGGER trg_audit_loans AFTER INSERT OR UPDATE OR DELETE ON loans FOR EACH ROW EXECUTE FUNCTION fn_audit_trigger();
-CREATE TRIGGER trg_audit_financial_reports AFTER INSERT OR UPDATE OR DELETE ON financial_reports FOR EACH ROW EXECUTE FUNCTION fn_audit_trigger();
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['borrowers','guarantors','loans','financial_reports','loan_applications',
+      'previous_applications','loan_origins','loan_guarantors','collaterals','loan_installments',
+      'payments','bureau_loans','bureau_monthly_statuses','pos_cash_monthly_balances','card_monthly_balances']
+    LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'trg_audit_' || t, t);
+        EXECUTE format('CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON public.%I
+                        FOR EACH ROW EXECUTE FUNCTION public.fn_audit_trigger()', 'trg_audit_' || t, t);
+    END LOOP;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.fn_check_loan_limit(), public.fn_audit_trigger(),
+    public.fn_calculate_credit_risk(bigint) FROM PUBLIC;
+COMMIT;
 
+-- STATS_BEGIN
+-- 1. Отдельно видны частота, общая стоимость и время одного запуска. Без текста и параметров.
+SELECT queryid, calls, round(total_exec_time::numeric,2) AS total_ms,
+       round(mean_exec_time::numeric,2) AS mean_ms, rows
+FROM public.pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname=current_database())
+ORDER BY total_exec_time DESC LIMIT 10;
 
--- 4. Запросы статистики
--- 4.1
-SELECT queryid, calls, round(total_exec_time::numeric, 2) AS total_exec_ms, round(mean_exec_time::numeric, 2) AS mean_exec_ms, rows
-FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;
+-- 2. Сравниваем чтения и изменения таблиц с числом живых и мёртвых версий.
+SELECT relname, seq_scan, idx_scan, n_tup_ins, n_tup_upd, n_tup_del, n_live_tup, n_dead_tup
+FROM pg_stat_user_tables WHERE schemaname='public' ORDER BY n_live_tup DESC, relname;
 
--- 4.2
-SELECT relname, seq_scan, idx_scan, n_tup_ins, n_tup_upd, n_tup_del, n_live_tup, n_dead_tup, last_autovacuum
-FROM pg_stat_user_tables ORDER BY n_live_tup DESC;
+-- 3. Сколько раз выбирался индекс и сколько записей он отдал.
+SELECT relname, indexrelname, idx_scan, idx_tup_read, idx_tup_fetch
+FROM pg_stat_user_indexes WHERE schemaname='public' ORDER BY idx_scan DESC, indexrelname;
 
--- 4.3
-SELECT schemaname, relname, indexrelname, idx_scan, idx_tup_read, idx_tup_fetch
-FROM pg_stat_user_indexes ORDER BY idx_scan ASC;
-
--- 4.4
-SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS total_size, pg_size_pretty(pg_relation_size(relid)) AS table_size
-FROM pg_catalog.pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC;
+-- 4. Объём самой таблицы и общий размер с индексами, TOAST и служебными страницами.
+SELECT relname, pg_size_pretty(pg_relation_size(relid)) AS heap,
+       pg_size_pretty(pg_total_relation_size(relid)) AS total
+FROM pg_statio_user_tables WHERE schemaname='public' ORDER BY pg_total_relation_size(relid) DESC;
