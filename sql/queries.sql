@@ -131,66 +131,54 @@ REVOKE ALL ON TABLE public.v_borrowers_anonymized FROM PUBLIC;
 
 -- -----------------------------------------------------------------------------
 -- Запрос 4 (оконная функция DENSE_RANK):
--- Цель: Проранжировать заёмщиков по объёму непогашенного долга внутри каждого
---       типа дохода (income_type) и вывести ТОП-3 наиболее закредитованных в группе.
+-- Цель: Найти три первых места по активному долгу для каждого типа дохода.
+-- У заёмщика с несколькими заявками берём одну с наибольшим ID, не умножая долг.
 -- -----------------------------------------------------------------------------
-WITH borrower_exposure AS (
-    SELECT
-        la.income_type,
-        l.borrower_id,
-        COUNT(l.loan_id) AS active_loans,
-        SUM(COALESCE(l.outstanding_principal, 0)) AS total_outstanding
-    FROM loans l
-    JOIN loan_applications la ON la.borrower_id = l.borrower_id
-    WHERE l.status = 'ACTIVE'
-    GROUP BY la.income_type, l.borrower_id
-),
-ranked AS (
-    SELECT
-        income_type,
-        borrower_id,
-        active_loans,
-        total_outstanding,
-        DENSE_RANK() OVER (PARTITION BY income_type ORDER BY total_outstanding DESC) AS debt_rank
-    FROM borrower_exposure
+WITH exposure AS (
+    SELECT borrower_id, COUNT(*) AS active_loans,
+           SUM(outstanding_principal) AS total_outstanding
+    FROM public.loans WHERE status = 'ACTIVE'
+    GROUP BY borrower_id
+    HAVING COUNT(*) = COUNT(outstanding_principal)
+), profile AS (
+    SELECT DISTINCT ON (borrower_id) borrower_id, income_type
+    FROM public.loan_applications ORDER BY borrower_id, application_id DESC
+), ranked AS (
+    SELECT p.income_type, e.*,
+           DENSE_RANK() OVER (PARTITION BY p.income_type ORDER BY total_outstanding DESC) AS debt_rank
+    FROM exposure e JOIN profile p USING (borrower_id)
 )
-SELECT
-    income_type,
-    debt_rank,
-    borrower_id,
-    active_loans,
-    ROUND(total_outstanding, 2) AS total_outstanding
-FROM ranked
-WHERE debt_rank <= 3
-ORDER BY income_type, debt_rank;
+SELECT income_type, debt_rank, borrower_id, active_loans, total_outstanding
+FROM ranked WHERE debt_rank <= 3
+ORDER BY income_type, debt_rank, borrower_id;
 
 -- -----------------------------------------------------------------------------
 -- Запрос 5 (оконная функция LAG — динамика по месяцам):
--- Цель: Оценить помесячную динамику выдач кредитов и изменение объёма выдачи
---       относительно предыдущего месяца (MoM %).
+-- Цель: Сравнить объём выдач за 24 месяца с предыдущим календарным месяцем.
+-- Берём ещё один месяц для первого сравнения; пропущенный месяц даёт 0 выдач.
 -- -----------------------------------------------------------------------------
-WITH monthly_issuance AS (
-    SELECT
-        DATE_TRUNC('month', issue_date)::date AS issue_month,
-        COUNT(*)                              AS loans_issued,
-        SUM(COALESCE(principal_amount, 0))    AS issued_volume
-    FROM loans
-    WHERE issue_date IS NOT NULL
-    GROUP BY DATE_TRUNC('month', issue_date)::date
+WITH boundary AS (
+    SELECT date_trunc('month', MAX(issue_date)::timestamp)::date AS last_month
+    FROM public.loans WHERE issue_date IS NOT NULL
+), monthly AS (
+    SELECT date_trunc('month', issue_date::timestamp)::date AS issue_month,
+           COUNT(*) AS loans_issued, SUM(principal_amount) AS issued_volume
+    FROM public.loans
+    WHERE issue_date >= (SELECT last_month - INTERVAL '24 months' FROM boundary)
+    GROUP BY 1
+), series AS (
+    SELECT m::date AS issue_month, COALESCE(loans_issued, 0) AS loans_issued,
+           CASE WHEN loans_issued IS NULL THEN 0 ELSE issued_volume END AS volume
+    FROM boundary CROSS JOIN LATERAL
+        generate_series(last_month - INTERVAL '24 months', last_month::timestamp, INTERVAL '1 month') m
+    LEFT JOIN monthly ON issue_month = m::date
+), changes AS (
+    SELECT *, LAG(volume) OVER (ORDER BY issue_month) AS prev_volume FROM series
 )
-SELECT
-    issue_month,
-    loans_issued,
-    ROUND(issued_volume, 2) AS issued_volume,
-    ROUND(LAG(issued_volume) OVER (ORDER BY issue_month), 2) AS prev_month_volume,
-    ROUND(
-        (issued_volume - LAG(issued_volume) OVER (ORDER BY issue_month))
-        / NULLIF(LAG(issued_volume) OVER (ORDER BY issue_month), 0) * 100,
-        2
-    ) AS mom_growth_pct
-FROM monthly_issuance
-ORDER BY issue_month DESC
-LIMIT 24;
+SELECT issue_month, loans_issued, ROUND(volume, 2) AS issued_volume,
+       ROUND(prev_volume, 2) AS prev_month_volume,
+       ROUND((volume - prev_volume) * 100 / NULLIF(prev_volume, 0), 2) AS mom_growth_pct
+FROM changes ORDER BY issue_month DESC LIMIT 24;
 
 -- -----------------------------------------------------------------------------
 -- Запрос 6 (анализ поручителей — концентрация риска):
@@ -211,25 +199,22 @@ ORDER BY total_guarantee_amount DESC
 LIMIT 10;
 
 -- -----------------------------------------------------------------------------
--- Запрос 7 (анализ просрочек по данным кредитного бюро):
--- Цель: Сравнить качество внешнего портфеля (bureau_loans) по видам кредитов:
---       доля договоров с просрочкой и суммарная просроченная задолженность.
+-- Запрос 7 (анализ просрочек по данным кредитного бюро — оптимизированный):
+-- Цель: Сравнить просрочку по продуктам бюро отдельно для каждой валюты.
+-- Оптимизация: сначала группировка по 1,7 млн строк, затем JOIN со справочником.
 -- -----------------------------------------------------------------------------
-SELECT
-    lt.type_name AS bureau_credit_type,
-    COUNT(*) AS total_bureau_loans,
-    COUNT(*) FILTER (WHERE bl.overdue_amount > 0) AS overdue_loans_count,
-    ROUND(
-        COUNT(*) FILTER (WHERE bl.overdue_amount > 0)::numeric / NULLIF(COUNT(*), 0) * 100,
-        2
-    ) AS overdue_share_pct,
-    ROUND(SUM(bl.overdue_amount), 2) AS total_overdue_amount,
-    ROUND(SUM(COALESCE(bl.outstanding_amount, 0)), 2) AS total_bureau_outstanding
-FROM bureau_loans bl
-JOIN loan_types lt ON lt.loan_type_id = bl.loan_type_id
-GROUP BY lt.type_name
-HAVING COUNT(*) >= 100
-ORDER BY total_overdue_amount DESC;
+WITH totals AS (
+    SELECT loan_type_id, currency_code, COUNT(*) AS contracts,
+           COUNT(*) FILTER (WHERE overdue_amount > 0) AS late,
+           SUM(overdue_amount) AS overdue, SUM(outstanding_amount) AS balance
+    FROM public.bureau_loans
+    GROUP BY loan_type_id, currency_code HAVING COUNT(*) >= 100
+)
+SELECT lt.type_name, t.currency_code, contracts, late,
+       ROUND(100.0 * late / contracts, 2) AS overdue_share_pct,
+       ROUND(overdue, 2) AS total_overdue, ROUND(balance, 2) AS known_outstanding
+FROM totals t JOIN public.loan_types lt USING (loan_type_id)
+ORDER BY total_overdue DESC, lt.type_name, t.currency_code, t.loan_type_id;
 
 -- -----------------------------------------------------------------------------
 -- MATERIALIZED VIEW (витрина данных по заёмщикам, нагрузке и риску):

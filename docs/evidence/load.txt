@@ -1,0 +1,22 @@
+COPY: заявки и отчётность
+COPY: предыдущие заявки и договоры
+COPY: бюро и история
+Итоговое количество строк в БД ===
+  borrowers                   :      356,255
+  loan_types                  :           19
+  guarantors                  :       20,000
+  financial_reports           :      356,255
+  loan_applications           :      356,255
+  previous_applications       :    1,670,214
+  loans                       :    1,036,781
+  loan_origins                :    1,036,781
+  collaterals                 :      207,015
+  loan_guarantors             :      129,433
+  loan_installments           :       90,285
+  payments                    :       50,000
+  pos_cash_monthly_balances   :       50,000
+  card_monthly_balances       :       50,000
+  bureau_loans                :    1,716,428
+  bureau_monthly_statuses     :       50,000
+  ИТОГО                       :    7,175,721
+Время 96.5 с. Скорость 74,325 строк/с.

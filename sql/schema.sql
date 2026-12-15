@@ -2,7 +2,7 @@
 -- Файл: sql/schema.sql
 -- Проект: Кредитная база данных (Home Credit Default Risk)
 -- Описание: DDL-скрипт создания 16 предметных таблиц + audit_log строго по
---           docs/diagrams/er_diagram.jpg и docs/analysis/data_map.md.
+--           docs/diagrams/er_diagram.png и docs/analysis/data_map.md.
 -- Ограничения: PRIMARY KEY, FOREIGN KEY, NOT NULL, UNIQUE, CHECK.
 -- =============================================================================
 
@@ -192,10 +192,21 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 
 -- -----------------------------------------------------------------------------
--- 8. Базовый B-tree индекс (целевые аналитические индексы добавляются на Этапе 7
---    после снятия базовых замеров EXPLAIN ANALYZE)
+-- 8. Индексы (базовый B-tree индекс + 3 целевых индекса Этапа 7)
 -- -----------------------------------------------------------------------------
 
 CREATE INDEX IF NOT EXISTS idx_loans_borrower_id ON loans (borrower_id);
+
+-- BENCHMARK_INDEXES_BEGIN
+-- Последний год, затем первые пять прибылей. ID задаёт порядок при совпадении.
+CREATE INDEX IF NOT EXISTS ix_profit_year ON financial_reports
+    (report_year DESC, net_profit DESC, borrower_id);
+-- Для ранжирования по долгу нужны только открытые кредиты.
+CREATE INDEX IF NOT EXISTS ix_active_debt ON loans (borrower_id)
+    INCLUDE (outstanding_principal) WHERE status = 'ACTIVE';
+-- Последние 25 месяцев, включая базу для расчёта изменения.
+CREATE INDEX IF NOT EXISTS ix_issuance ON loans (issue_date DESC)
+    INCLUDE (principal_amount) WHERE issue_date IS NOT NULL;
+-- BENCHMARK_INDEXES_END
 
 COMMIT;
