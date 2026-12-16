@@ -1,0 +1,90 @@
+       queryid        | calls | total_ms | mean_ms |  rows   
+----------------------+-------+----------+---------+---------
+ -4650520954920004127 |    10 | 19386.29 | 1938.63 | 1670214
+  6900768992990011068 |     9 | 15459.57 | 1717.73 | 1716428
+  9126832812136483821 |    10 | 14654.43 | 1465.44 | 1036781
+  4993456145076160021 |    10 | 12075.52 | 1207.55 | 1036781
+  2303128300429769184 |     4 |  5620.52 | 1405.13 |       0
+ -2066188808094897957 |     4 |  4067.95 | 1016.99 |       0
+ -5579164939279849489 |     1 |  3680.74 | 3680.74 |  356255
+  9201796892238670130 |     4 |  3414.69 |  853.67 |      80
+  -674468327290266715 |     2 |  3096.77 | 1548.38 |       2
+  8435429150957378960 |     1 |  2506.89 | 2506.89 |  356255
+(10 rows)
+
+          relname          | seq_scan | idx_scan | n_tup_ins | n_tup_upd | n_tup_del | n_live_tup | n_dead_tup 
+---------------------------+----------+----------+-----------+-----------+-----------+------------+------------
+ bureau_loans              |       58 |    50002 |   1716428 |         0 |         0 |    1716428 |          0
+ previous_applications     |        5 |  1036783 |   1670214 |         0 |         0 |    1670214 |          0
+ loan_origins              |        6 |        2 |   1036781 |         0 |         0 |    1036781 |          0
+ loans                     |       86 |  1563609 |   1036783 |         2 |         0 |    1036781 |          4
+ borrowers                 |       14 |  1749312 |    356255 |         0 |         0 |     356255 |          0
+ financial_reports         |       44 |       29 |    356255 |         2 |         0 |     356255 |          2
+ loan_applications         |       13 |  3386644 |    356255 |         0 |         0 |     356255 |          0
+ collaterals               |       35 |        3 |    207015 |         0 |         0 |     207015 |          0
+ loan_guarantors           |       11 |        4 |    129433 |         0 |         0 |     129433 |          0
+ loan_installments         |        4 |    50003 |     90285 |         0 |         0 |      90285 |          0
+ bureau_monthly_statuses   |        5 |        0 |     50000 |         0 |         0 |      50000 |          0
+ card_monthly_balances     |        5 |        0 |     50000 |         0 |         0 |      50000 |          0
+ payments                  |        4 |        3 |     50000 |         0 |         0 |      50000 |          0
+ pos_cash_monthly_balances |        5 |        0 |     50000 |         0 |         0 |      50000 |          0
+ guarantors                |        4 |   129436 |     20000 |         0 |         0 |      20000 |          0
+ loan_types                |       39 |  4779687 |        19 |         0 |         0 |         19 |          0
+ mv_borrower_risk_mart     |        4 |          |        12 |         0 |         0 |          3 |          0
+ audit_log                 |        3 |        0 |         6 |         0 |         0 |          0 |          6
+(18 rows)
+
+          relname          |               indexrelname               | idx_scan | idx_tup_read | idx_tup_fetch 
+---------------------------+------------------------------------------+----------+--------------+---------------
+ loan_types                | loan_types_pkey                          |  4779687 |      4779687 |       4779679
+ loan_applications         | loan_applications_pkey                   |  3386644 |      4099152 |       4099152
+ borrowers                 | borrowers_pkey                           |  1749312 |      2461820 |       2461806
+ loans                     | loans_pkey                               |  1563525 |      3637087 |       3637080
+ previous_applications     | previous_applications_pkey               |  1036783 |      4377209 |       4377209
+ guarantors                | guarantors_pkey                          |   129436 |       169434 |        169434
+ loan_installments         | loan_installments_pkey                   |    50003 |       230571 |        230571
+ bureau_loans              | bureau_loans_pkey                        |    50002 |      3482856 |       3482856
+ loans                     | idx_loans_borrower_id                    |       56 |          208 |             0
+ financial_reports         | uq_financial_reports_borrower_year       |       18 |           18 |            16
+ loans                     | ix_issuance                              |       16 |      1848292 |            19
+ loans                     | ix_active_debt                           |       12 |      5293922 |           133
+ financial_reports         | ix_profit_year                           |        8 |           24 |             0
+ loan_guarantors           | loan_guarantors_pkey                     |        4 |            4 |             0
+ collaterals               | collaterals_pkey                         |        3 |       414031 |        414031
+ financial_reports         | financial_reports_pkey                   |        3 |       712513 |        712511
+ payments                  | payments_pkey                            |        3 |       100001 |        100001
+ loan_origins              | loan_origins_pkey                        |        2 |      2073562 |       2073562
+ audit_log                 | audit_log_pkey                           |        0 |            0 |             0
+ borrowers                 | borrowers_tax_id_key                     |        0 |            0 |             0
+ bureau_monthly_statuses   | bureau_monthly_statuses_pkey             |        0 |            0 |             0
+ card_monthly_balances     | card_monthly_balances_pkey               |        0 |            0 |             0
+ guarantors                | guarantors_tax_id_key                    |        0 |            0 |             0
+ loan_origins              | loan_origins_previous_application_id_key |        0 |            0 |             0
+ pos_cash_monthly_balances | pos_cash_monthly_balances_pkey           |        0 |            0 |             0
+ loan_installments         | uq_loan_installments_ver_num             |        0 |            0 |             0
+ loan_types                | uq_loan_types_source_name                |        0 |            0 |             0
+ payments                  | uq_payments_source_row                   |        0 |            0 |             0
+(28 rows)
+
+          relname          |    heap    |  total  
+---------------------------+------------+---------
+ bureau_loans              | 143 MB     | 203 MB
+ loans                     | 90 MB      | 178 MB
+ previous_applications     | 120 MB     | 165 MB
+ loan_origins              | 44 MB      | 97 MB
+ financial_reports         | 26 MB      | 65 MB
+ loan_applications         | 33 MB      | 46 MB
+ borrowers                 | 12 MB      | 27 MB
+ collaterals               | 19 MB      | 23 MB
+ loan_installments         | 5648 kB    | 11 MB
+ loan_guarantors           | 7168 kB    | 11 MB
+ payments                  | 3336 kB    | 6032 kB
+ card_monthly_balances     | 2720 kB    | 4864 kB
+ pos_cash_monthly_balances | 2584 kB    | 4800 kB
+ bureau_monthly_statuses   | 2168 kB    | 4504 kB
+ guarantors                | 1824 kB    | 2944 kB
+ loan_types                | 8192 bytes | 72 kB
+ audit_log                 | 8192 bytes | 32 kB
+ mv_borrower_risk_mart     | 8192 bytes | 24 kB
+(18 rows)
+
